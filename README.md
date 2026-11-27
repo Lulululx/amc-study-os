@@ -144,10 +144,28 @@ per object. Uploads use the ETag from the last successful upload or restore.
 If the object has changed in the meantime, the command exits with an error and
 leaves both copies intact.
 
-The study page also has a **同步到 S3** button. Set the variables above in the
-environment that starts `npm run dev` or `npm start` and make sure the AWS CLI
-is available on that process's PATH. The button uploads the same snapshot
-through the local preview process and requires the owner to sign in.
+#### Windows 网页端同步
+
+安装 AWS CLI v2 后，在 PowerShell 中运行 `aws --version` 检查是否可用。
+首次使用命名配置时，运行 `aws configure --profile amc`，按提示在本机填写凭据和区域。
+已有可用配置时，下面的 `AWS_PROFILE` 可以直接填现有配置名。
+
+先停止正在运行的 AMC 服务。在项目目录打开 PowerShell，替换示例桶名，
+再用同一个窗口启动服务，让服务读取这些环境变量。
+
+```powershell
+$env:AWS_PROFILE = "amc"
+$env:AMC_S3_BUCKET = "your-bucket-name"
+$env:AMC_S3_KEY = "amc/owner-study.json"
+npm.cmd run dev
+```
+
+使用 S3 兼容服务时，在启动前将 `AMC_S3_ENDPOINT` 设为服务商提供的 HTTPS 地址。
+登录学习首页，点击右上角「退出登录」旁的 **同步到 S3**。每次点击都会上传当前学习记录；
+页面显示「S3 同步成功」及时间后，本次上传完成。若提示「S3 尚未配置」，检查启动服务的
+PowerShell 窗口是否设置了桶名和对象键。若提示「S3 上传失败」，查看启动窗口或服务错误日志。
+
+网页按钮用于手动上传。换电脑时，先初始化同版本题库和本地账号，再按下方命令恢复。
 
 To recover on a new installation, initialize the question bank and the local
 owner account as described above, then stop the app and run the following
