@@ -44,6 +44,16 @@ function validSnapshot(snapshot) {
     tables.every((table) => Array.isArray(snapshot.tables[table]));
 }
 
+function localOwnerId(db) {
+  // Match the owner ID selected by local password sign-in.
+  const id = db.prepare("SELECT owner_user_id FROM owner_credentials WHERE id = 'owner'").get()?.owner_user_id
+    ?? "user:preview-user";
+  if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(id)) {
+    throw new Error("Initialize the local owner account before syncing.");
+  }
+  return id;
+}
+
 function main() {
   const [command, override] = process.argv.slice(2);
   if (command !== "push" && command !== "restore") {
@@ -71,12 +81,11 @@ function main() {
 
     if (command === "push") {
       const { previous, snapshot } = transaction(db, "BEGIN", () => {
-        const users = db.prepare("SELECT id FROM users").all();
-        if (users.length !== 1) throw new Error("Upload requires exactly one initialized local learner account.");
+        const userId = localOwnerId(db);
         return {
           previous: getEtag.get(target)?.etag,
           snapshot: { version: 1, tables: Object.fromEntries(tables.map((table) =>
-            [table, db.prepare(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY rowid`).all(users[0].id)])) },
+            [table, db.prepare(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY rowid`).all(userId)])) },
         };
       });
       writeFileSync(file, JSON.stringify(snapshot), { mode: 0o600 });
@@ -94,10 +103,9 @@ function main() {
       throw new Error("Invalid or unsupported study snapshot.");
     }
     transaction(db, "BEGIN IMMEDIATE", () => {
-      const users = db.prepare("SELECT id FROM users").all();
-      if (users.length !== 1) throw new Error("Restore requires exactly one initialized local learner account.");
+      const userId = localOwnerId(db);
       for (const table of tables) {
-        if (db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()) {
+        if (db.prepare(`SELECT 1 FROM ${table} WHERE user_id = ? LIMIT 1`).get(userId)) {
           throw new Error("Restore requires an initialized database with no existing study records.");
         }
         const schema = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -109,7 +117,7 @@ function main() {
               !columns.every((name) => Object.hasOwn(row, name))) {
             throw new Error(`Incompatible columns in ${table}`);
           }
-          insert.run(...columns.map((name) => name === "user_id" ? users[0].id : row[name]));
+          insert.run(...columns.map((name) => name === "user_id" ? userId : row[name]));
         }
       }
       saveEtag.run(target, result.ETag);

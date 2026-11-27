@@ -144,6 +144,11 @@ per object. Uploads use the ETag from the last successful upload or restore.
 If the object has changed in the meantime, the command exits with an error and
 leaves both copies intact.
 
+The study page also has a **同步到 S3** button. Set the variables above in the
+environment that starts `npm run dev` or `npm start` and make sure the AWS CLI
+is available on that process's PATH. The button uploads the same snapshot
+through the local preview process and requires the owner to sign in.
+
 To recover on a new installation, initialize the question bank and the local
 owner account as described above, then stop the app and run the following
 command before adding study records. Use the same application schema and

@@ -14,6 +14,7 @@
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { startStudySyncBridge } from "./study-sync-bridge.mjs";
 
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const deployed = Boolean(process.env.PORT);
@@ -40,6 +41,10 @@ const args = [
   "--inspector-port", "0",
 ];
 if (deployed) args.push("--port", process.env.PORT);
+const bridge = await startStudySyncBridge(projectRoot);
+if (bridge) {
+  args.push("--var", `AMC_SYNC_BRIDGE_URL:${bridge.url}`, "--var", `AMC_SYNC_BRIDGE_TOKEN:${bridge.token}`);
+}
 args.push(...forwarded);
 
 const child = spawn(process.execPath, args, { cwd: projectRoot, stdio: "inherit", env: process.env });
