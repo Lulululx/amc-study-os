@@ -122,50 +122,23 @@ It uses a consistent SQLite read transaction and excludes account credentials,
 sessions, the question bank and textbook. The PostgreSQL mirror has its own
 restore lifecycle. Use this command with the local-only D1 configuration.
 
-Install a current AWS CLI v2 with conditional `s3api put-object` support.
-Configure its credentials and region using your local AWS profile.
-Use a private bucket with versioning enabled and limit `s3:GetObject` and
-`s3:PutObject` permissions to the selected object. Set the following environment
-variables for the command or its scheduled task.
+#### 网页端配置和同步
 
-| Variable | Purpose |
-| --- | --- |
-| `AMC_S3_BUCKET` | Bucket name |
-| `AMC_S3_KEY` | Object key, for example `amc/owner-study.json` |
-| `AMC_S3_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible provider that supports conditional PUT |
-| `AWS_PROFILE` | AWS CLI profile when using a named profile |
+1. 用本地账号登录，点击学习首页右上角的 **同步到 S3**。
+2. 填写存储桶名称、备份对象键（例如 `amc/owner-study.json`）、区域、Access Key ID 和 Secret Access Key。AWS S3 的 Endpoint 留空；S3 兼容服务填写服务商提供的 HTTPS Endpoint 和区域。存储桶须已存在，并支持条件写入。
+3. 点击 **保存并同步**。页面显示完成时间后，本次上传成功。也可以先点 **保存设置**，下次打开面板再点 **立即同步**。
+
+网页配置保存于服务端本机的 `.sites-runtime/study-sync.json`，其中含凭据。限制这个目录的读取权限。页面只显示凭据是否已保存。更换 Endpoint 时，重新填写两项密钥。使用私有桶，为备份对象授予 `s3:PutObject` 和 `s3:GetObject` 权限。
+
+#### 命令行与定时任务
+
+上传和恢复命令默认读取网页保存的设置。也可设置 `AMC_S3_BUCKET` 和 `AMC_S3_KEY`，配合 AWS 环境凭据或 `AWS_PROFILE` 使用；区域可通过 `AWS_REGION` 指定，兼容服务可设置 `AMC_S3_ENDPOINT`。项目使用内置 AWS SDK，无需安装 AWS CLI。
 
 ```sh
 node scripts/sync-study-s3.mjs push
 ```
 
-Run `push` on a schedule using Windows Task Scheduler or cron. Keep one writer
-per object. Uploads use the ETag from the last successful upload or restore.
-If the object has changed in the meantime, the command exits with an error and
-leaves both copies intact.
-
-#### Windows 网页端同步
-
-安装 AWS CLI v2 后，在 PowerShell 中运行 `aws --version` 检查是否可用。
-首次使用命名配置时，运行 `aws configure --profile amc`，按提示在本机填写凭据和区域。
-已有可用配置时，下面的 `AWS_PROFILE` 可以直接填现有配置名。
-
-先停止正在运行的 AMC 服务。在项目目录打开 PowerShell，替换示例桶名，
-再用同一个窗口启动服务，让服务读取这些环境变量。
-
-```powershell
-$env:AWS_PROFILE = "amc"
-$env:AMC_S3_BUCKET = "your-bucket-name"
-$env:AMC_S3_KEY = "amc/owner-study.json"
-npm.cmd run dev
-```
-
-使用 S3 兼容服务时，在启动前将 `AMC_S3_ENDPOINT` 设为服务商提供的 HTTPS 地址。
-登录学习首页，点击右上角「退出登录」旁的 **同步到 S3**。每次点击都会上传当前学习记录；
-页面显示「S3 同步成功」及时间后，本次上传完成。若提示「S3 尚未配置」，检查启动服务的
-PowerShell 窗口是否设置了桶名和对象键。若提示「S3 上传失败」，查看启动窗口或服务错误日志。
-
-网页按钮用于手动上传。换电脑时，先初始化同版本题库和本地账号，再按下方命令恢复。
+可以用 Windows 任务计划或 cron 定时执行。每个备份对象使用一个写入实例；当对象已由其他实例更新时，条件写入会拒绝覆盖。
 
 To recover on a new installation, initialize the question bank and the local
 owner account as described above, then stop the app and run the following

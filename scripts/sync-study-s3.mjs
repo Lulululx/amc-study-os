@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { readdirSync } from "node:fs";
+import { readSettings } from "./study-sync-settings.mjs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -16,14 +16,6 @@ function databasePath(override) {
   const files = readdirSync(dir).filter((name) => name.endsWith(".sqlite") && name !== "metadata.sqlite");
   if (files.length !== 1) throw new Error("Expected one local D1 database. Specify its path as the second argument.");
   return join(dir, files[0]);
-}
-
-function s3(operation, args, endpoint) {
-  const result = spawnSync("aws", ["s3api", operation, ...args, "--output", "json", "--no-cli-pager",
-    ...(endpoint ? ["--endpoint-url", endpoint] : [])], { encoding: "utf8", timeout: 120_000 });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(result.stderr.trim() || `S3 ${operation} failed`);
-  return JSON.parse(result.stdout);
 }
 
 function transaction(db, mode, action) {
@@ -54,30 +46,33 @@ function localOwnerId(db) {
   return id;
 }
 
-function main() {
+async function main() {
   const [command, override] = process.argv.slice(2);
   if (command !== "push" && command !== "restore") {
     throw new Error("Usage: node scripts/sync-study-s3.mjs <push|restore> [database-path]");
   }
-  const bucket = process.env.AMC_S3_BUCKET;
-  const key = process.env.AMC_S3_KEY;
-  const endpoint = process.env.AMC_S3_ENDPOINT;
+  const settings = process.env.AMC_USE_WEB_S3 || !process.env.AMC_S3_BUCKET
+    ? readSettings(resolve(import.meta.dirname, "..")) : null;
+  const bucket = settings?.bucket ?? process.env.AMC_S3_BUCKET;
+  const key = settings?.key ?? process.env.AMC_S3_KEY;
+  const endpoint = settings?.endpoint ?? process.env.AMC_S3_ENDPOINT;
   if (!bucket || !key) throw new Error("Set AMC_S3_BUCKET and AMC_S3_KEY.");
   if (endpoint && new URL(endpoint).protocol !== "https:") throw new Error("AMC_S3_ENDPOINT must use HTTPS.");
-  const remote = ["--bucket", bucket, "--key", key];
+  const remote = { Bucket: bucket, Key: key };
+  const client = new S3Client({ endpoint: endpoint || undefined, forcePathStyle: Boolean(endpoint),
+    region: settings?.region ?? process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION,
+    credentials: settings ? { accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey } : undefined,
+    requestChecksumCalculation: "WHEN_REQUIRED" });
   const target = JSON.stringify([endpoint ?? "", bucket, key]);
   const path = databasePath(override);
   // Open read-only once so a typo cannot create a new database.
   new DatabaseSync(path, { readOnly: true }).close();
   const db = new DatabaseSync(path);
-  let scratch;
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
     db.exec("CREATE TABLE IF NOT EXISTS amc_s3_sync (target TEXT PRIMARY KEY, etag TEXT NOT NULL)");
     const getEtag = db.prepare("SELECT etag FROM amc_s3_sync WHERE target = ?");
     const saveEtag = db.prepare("INSERT INTO amc_s3_sync VALUES (?, ?) ON CONFLICT(target) DO UPDATE SET etag = excluded.etag");
-    scratch = mkdtempSync(join(tmpdir(), "amc-study-sync-"));
-    const file = join(scratch, "study.json");
 
     if (command === "push") {
       const { previous, snapshot } = transaction(db, "BEGIN", () => {
@@ -88,17 +83,17 @@ function main() {
             [table, db.prepare(`SELECT * FROM ${table} WHERE user_id = ? ORDER BY rowid`).all(userId)])) },
         };
       });
-      writeFileSync(file, JSON.stringify(snapshot), { mode: 0o600 });
-      const condition = previous ? ["--if-match", previous] : ["--if-none-match", "*"];
-      const result = s3("put-object", [...remote, ...condition, "--body", file, "--content-type", "application/json"], endpoint);
+      const condition = previous ? { IfMatch: previous } : { IfNoneMatch: "*" };
+      const result = await client.send(new PutObjectCommand({ ...remote, ...condition,
+        Body: JSON.stringify(snapshot), ContentType: "application/json" }));
       if (typeof result.ETag !== "string") throw new Error("S3 did not return an ETag.");
       saveEtag.run(target, result.ETag);
       console.log("Study records uploaded.");
       return;
     }
 
-    const result = s3("get-object", [...remote, file], endpoint);
-    const snapshot = JSON.parse(readFileSync(file, "utf8"));
+    const result = await client.send(new GetObjectCommand(remote));
+    const snapshot = JSON.parse(await result.Body.transformToString());
     if (typeof result.ETag !== "string" || !validSnapshot(snapshot)) {
       throw new Error("Invalid or unsupported study snapshot.");
     }
@@ -125,13 +120,13 @@ function main() {
     console.log("Study records restored.");
   } finally {
     db.close();
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    client.destroy();
   }
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
-  console.error(`S3 study sync: ${error.message}`);
+  console.error(`S3 error: ${error.name} — ${error.message}`);
   process.exitCode = 1;
 }
