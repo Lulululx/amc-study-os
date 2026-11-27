@@ -114,6 +114,49 @@ not need this.
 
 ---
 
+### Back up study records to S3
+
+For a local D1 installation, the S3 sync command exports answer attempts, practice
+position, notes, vocabulary, review schedules, mastery evidence and study totals.
+It uses a consistent SQLite read transaction and excludes account credentials,
+sessions, the question bank and textbook. The PostgreSQL mirror has its own
+restore lifecycle. Use this command with the local-only D1 configuration.
+
+Install a current AWS CLI v2 with conditional `s3api put-object` support.
+Configure its credentials and region using your local AWS profile.
+Use a private bucket with versioning enabled and limit `s3:GetObject` and
+`s3:PutObject` permissions to the selected object. Set the following environment
+variables for the command or its scheduled task.
+
+| Variable | Purpose |
+| --- | --- |
+| `AMC_S3_BUCKET` | Bucket name |
+| `AMC_S3_KEY` | Object key, for example `amc/owner-study.json` |
+| `AMC_S3_ENDPOINT` | Optional HTTPS endpoint for an S3-compatible provider that supports conditional PUT |
+| `AWS_PROFILE` | AWS CLI profile when using a named profile |
+
+```sh
+node scripts/sync-study-s3.mjs push
+```
+
+Run `push` on a schedule using Windows Task Scheduler or cron. Keep one writer
+per object. Uploads use the ETag from the last successful upload or restore.
+If the object has changed in the meantime, the command exits with an error and
+leaves both copies intact.
+
+To recover on a new installation, initialize the question bank and the local
+owner account as described above, then stop the app and run the following
+command before adding study records. Use the same application schema and
+question bank version as the source. Restore refuses to replace existing study
+records and imports the snapshot in a single SQLite transaction.
+
+```sh
+node scripts/sync-study-s3.mjs restore
+```
+
+Both commands accept an optional database path as the second argument when the
+default Wrangler state directory contains more than one database.
+
 ## Data
 
 The repository ships the content the app was built against:
