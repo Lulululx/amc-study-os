@@ -1,5 +1,6 @@
 "use client";
 
+import { QuestionImage } from "./question-image";
 import { StudySyncButton } from "./study-sync-button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -492,7 +493,13 @@ function WordPanel({state,pinned,collapsed,saved,saving,onClose,onTogglePin,onTo
 }
 
 function Assist({text,zh,id,showZh,setShowZh,onWord}:{text:string;zh?:string;id:string;showZh:Record<string,boolean>;setShowZh:any;onWord:(w:string)=>void}){const parts=text.split(/(\b[a-zA-Z][a-zA-Z'-]*\b)/g);return <span className="assist"><span>{parts.map((p,i)=>/^[a-zA-Z][a-zA-Z'-]*$/.test(p)?<button className="word" onClick={(e)=>{e.stopPropagation();onWord(p)}} key={i}>{p}</button>:p)}</span>{zh&&<><button className="translate" onClick={(e)=>{e.stopPropagation();setShowZh((s:any)=>({...s,[id]:!s[id]}));}}>{showZh[id]?"隐藏中文":"显示中文"}</button>{showZh[id]&&<span className="zh">{zh}</span>}</>}</span>}
-function VisualAsset({url,questionId,translateAllEpoch}:{url:string;questionId:string;translateAllEpoch:number}){const [failed,setFailed]=useState(false);const caption="Source-page visual · retained from the v2.9.4 asset manifest";return <figure className="visual-asset">{!failed?<img src={url} alt={`Source image for question ${questionId}`} onError={()=>setFailed(true)}/>:<div className="visual-fallback"><TriangleAlert/><b>图片预览暂不可用</b><span>资源指针已保留，可从资料来源重新打开。</span></div>}<figcaption>{caption}<MiniTranslation kind="question" blocks={[{type:"paragraph",text:caption}]} translateAllEpoch={translateAllEpoch}/></figcaption></figure>}
+function VisualAsset({url,questionId,translateAllEpoch}:{url:string;questionId:string;translateAllEpoch:number}){
+  const caption="Source-page visual · retained from the v2.9.4 asset manifest";
+  return <figure className="visual-asset">
+    <QuestionImage key={questionId+"|"+url} url={url} questionId={questionId}/>
+    <figcaption>{caption}<MiniTranslation kind="question" blocks={[{type:"paragraph",text:caption}]} translateAllEpoch={translateAllEpoch}/></figcaption>
+  </figure>
+}
 function WordText({text,onWord}:{text:string;onWord:(word:string)=>void}){const parts=text.split(/(\b[a-zA-Z][a-zA-Z'-]*\b)/g);return <>{parts.map((part,i)=>/^[a-zA-Z][a-zA-Z'-]*$/.test(part)?<button className="word" onClick={(event)=>{event.stopPropagation();onWord(part)}} key={i}>{part}</button>:part)}</>}
 function RichBlocks({blocks,onWord}:{blocks:ExplanationBlock[];onWord:(word:string)=>void}){return <div className="rich-explanation">{blocks.map((block,index)=>{const key=`${block.type}-${index}`;if(block.type==="heading")return <h3 key={key}>{block.text}</h3>;if(block.type==="bullet-list")return <ul key={key}>{block.items?.map((item,i)=><li key={i}><WordText text={item} onWord={onWord}/></li>)}</ul>;if(block.type==="ordered-list"||block.type==="clinical-pathway")return <ol className={block.type==="clinical-pathway"?"clinical-pathway":""} key={key}>{block.items?.map((item,i)=><li key={i}><WordText text={item} onWord={onWord}/></li>)}</ol>;if(block.type==="table")return <div className="rich-table-wrap" key={key}><table className="rich-table"><tbody>{block.rows?.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}><WordText text={cell} onWord={onWord}/></td>)}</tr>)}</tbody></table></div>;return <p key={key}><WordText text={block.text??""} onWord={onWord}/></p>})}</div>}
 function AsyncPanel({title,text}:{title:string;text:string}){return <section className="panel async-panel" aria-live="polite"><div className="panel-title"><LoaderCircle/>{title}</div><div className="async-skeleton"><span/><span/><span/></div><p>{text}</p></section>}
